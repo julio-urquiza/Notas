@@ -1,83 +1,168 @@
-## 🧩 **Objetivo**
+# Módulo 10 — Proyecto final: Gestor de Tareas
 
-Construir una aplicación funcional en React que te permita:
-
-- ✅ Agregar tareas
-- ✅ Marcarlas como completadas
-- ✅ Eliminarlas
-- ✅ Guardarlas en memoria local
-- ✅ Usar rutas, hooks y context API
+> 🎯 **Objetivo:** Integrar todo el curso construyendo una app funcional con **Context API**, **hooks**, **React Router**, **persistencia en `localStorage`**, filtros y accesibilidad.  
+> ⏱️ **Tiempo estimado:** 120 min  
+> 🔗 **Anterior:** [[Modulo 9 - Optimización y buenas prácticas en React]] | **Siguiente:** [[Modulo 11 - Hooks avanzados y React moderno]]
 
 ---
 
-## 🏗️ **Estructura del proyecto**
+## 🧩 Funcionalidades
 
+- ✅ Agregar tareas (sin duplicados vacíos)
+- ✅ Marcarlas como completadas
+- ✅ Eliminarlas y vaciar la lista
+- ✅ Filtrar: *todas / activas / completadas*
+- ✅ Guardarlas en `localStorage` (persisten al recargar)
+- ✅ Usar rutas, hooks y Context API
+- ✅ Contador de pendientes y manejo del estado vacío
+
+---
+
+## ⚙️ Paso 0: Crear el proyecto e instalar dependencias
+
+```bash
+npm create vite@latest gestor-tareas
+cd gestor-tareas
+npm install
+npm install react-router-dom
+npm install tailwindcss @tailwindcss/vite
 ```
+
+Configurá Tailwind v4 según [[../../Tailwind/1.1-Instalacion Tailwind]]:
+
+```js
+// vite.config.js
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({ plugins: [react(), tailwindcss()] });
+```
+
+```css
+/* src/index.css */
+@import "tailwindcss";
+```
+
+---
+
+## 🏗️ Estructura del proyecto
+
+```text
 src/
  ├─ components/
- │   ├─ TaskItem.jsx
- │   └─ TaskForm.jsx
+ │   ├─ TaskForm.jsx
+ │   └─ TaskItem.jsx
  ├─ context/
  │   └─ TaskContext.jsx
+ ├─ hooks/
+ │   └─ useLocalStorage.js       # ver Módulo 7
  ├─ pages/
  │   ├─ Home.jsx
- │   └─ About.jsx
+ │   ├─ About.jsx
+ │   └─ NotFound.jsx
  ├─ App.jsx
- ├─ main.jsx
+ └─ main.jsx
 ```
 
 ---
 
-## ⚙️ Paso 1: Crear el contexto global
+## ⚙️ Paso 1: Hook de persistencia
 
-📄 **`src/context/TaskContext.jsx`**
+📄 `src/hooks/useLocalStorage.js` (reutilizamos el del [[Modulo 7 - Custom Hooks]]):
 
-```jsx
-import { createContext, useState } from "react";
+```js
+import { useState, useEffect } from "react";
 
-export const TaskContext = createContext();
+export function useLocalStorage(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      return stored !== null ? JSON.parse(stored) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
 
-export function TaskProvider({ children }) {
-  const [tasks, setTasks] = useState([]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      console.warn("No se pudo guardar:", err);
+    }
+  }, [key, value]);
 
-  const addTask = (text) => {
-    const newTask = { id: Date.now(), text, completed: false };
-    setTasks([...tasks, newTask]);
-  };
-
-  const toggleTask = (id) => {
-    setTasks(tasks.map(t => 
-      t.id === id ? { ...t, completed: !t.completed } : t
-    ));
-  };
-
-  const deleteTask = (id) => {
-    setTasks(tasks.filter(t => t.id !== id));
-  };
-
-  return (
-    <TaskContext.Provider value={{ tasks, addTask, toggleTask, deleteTask }}>
-      {children}
-    </TaskContext.Provider>
-  );
+  return [value, setValue];
 }
 ```
 
-💡 Este contexto maneja todo el **estado global** de las tareas.
+---
+
+## ⚙️ Paso 2: Contexto global (estado + acciones)
+
+📄 `src/context/TaskContext.jsx`
+
+```jsx
+import { createContext, useCallback, useContext, useMemo } from "react";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+
+export const TaskContext = createContext(null);
+
+export function TaskProvider({ children }) {
+  const [tasks, setTasks] = useLocalStorage("tareas", []);
+
+  // ✅ actualizaciones funcionales: nunca usamos `tasks` del closure
+  const addTask = useCallback((text) => {
+    const limpio = text.trim();
+    if (!limpio) return;
+    setTasks((prev) => [
+      { id: crypto.randomUUID(), text: limpio, completed: false },
+      ...prev,
+    ]);
+  }, [setTasks]);
+
+  const toggleTask = useCallback((id) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
+    );
+  }, [setTasks]);
+
+  const deleteTask = useCallback((id) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  }, [setTasks]);
+
+  const clearTasks = useCallback(() => setTasks([]), [setTasks]);
+
+  const value = useMemo(
+    () => ({ tasks, addTask, toggleTask, deleteTask, clearTasks }),
+    [tasks, addTask, toggleTask, deleteTask, clearTasks]
+  );
+
+  return <TaskContext.Provider value={value}>{children}</TaskContext.Provider>;
+}
+
+export function useTasks() {
+  const ctx = useContext(TaskContext);
+  if (!ctx) throw new Error("useTasks debe usarse dentro de <TaskProvider>");
+  return ctx;
+}
+```
+
+> 📌 Corrección importante: en la versión anterior de esta nota, `addTask`/`toggleTask`/`deleteTask` usaban `setTasks([...tasks, ...])`. Si dos acciones ocurren en el mismo tick, la segunda puede sobrescribir la primera (**estado obsoleto**). Con `setTasks(prev => ...)` siempre se parte del valor más reciente. Además, ahora las tareas **sí se guardan en `localStorage`**, como pedía el objetivo.
 
 ---
 
-## ⚙️ Paso 2: Crear el formulario para agregar tareas
+## ⚙️ Paso 3: Formulario para agregar tareas
 
-📄 **`src/components/TaskForm.jsx`**
+📄 `src/components/TaskForm.jsx`
 
 ```jsx
-import { useState, useContext } from "react";
-import { TaskContext } from "../context/TaskContext";
+import { useState } from "react";
+import { useTasks } from "../context/TaskContext";
 
 export default function TaskForm() {
   const [text, setText] = useState("");
-  const { addTask } = useContext(TaskContext);
+  const { addTask } = useTasks();
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -88,14 +173,18 @@ export default function TaskForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex gap-2 my-4">
+      <label htmlFor="nueva-tarea" className="sr-only">Nueva tarea</label>
       <input
+        id="nueva-tarea"
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Nueva tarea..."
         className="border px-2 py-1 rounded w-full"
       />
-      <button className="bg-blue-500 text-white px-4 rounded">Agregar</button>
+      <button type="submit" className="bg-blue-500 text-white px-4 rounded">
+        Agregar
+      </button>
     </form>
   );
 }
@@ -103,26 +192,34 @@ export default function TaskForm() {
 
 ---
 
-## ⚙️ Paso 3: Crear la lista de tareas
+## ⚙️ Paso 4: Ítem de tarea (accesible)
 
-📄 **`src/components/TaskItem.jsx`**
+📄 `src/components/TaskItem.jsx`
 
 ```jsx
-import { useContext } from "react";
-import { TaskContext } from "../context/TaskContext";
+import { useTasks } from "../context/TaskContext";
 
 export default function TaskItem({ task }) {
-  const { toggleTask, deleteTask } = useContext(TaskContext);
+  const { toggleTask, deleteTask } = useTasks();
 
   return (
-    <li className="flex justify-between items-center border-b py-2">
-      <span
-        onClick={() => toggleTask(task.id)}
-        className={`cursor-pointer ${task.completed ? "line-through text-gray-500" : ""}`}
+    <li className="flex justify-between items-center border-b py-2 gap-2">
+      <label className="flex items-center gap-2 cursor-pointer flex-1">
+        <input
+          type="checkbox"
+          checked={task.completed}
+          onChange={() => toggleTask(task.id)}
+        />
+        <span className={task.completed ? "line-through text-gray-500" : ""}>
+          {task.text}
+        </span>
+      </label>
+      <button
+        type="button"
+        onClick={() => deleteTask(task.id)}
+        aria-label={`Eliminar tarea: ${task.text}`}
+        className="text-red-500"
       >
-        {task.text}
-      </span>
-      <button onClick={() => deleteTask(task.id)} className="text-red-500">
         ❌
       </button>
     </li>
@@ -130,29 +227,81 @@ export default function TaskItem({ task }) {
 }
 ```
 
+♿ Usar un `<input type="checkbox">` dentro de un `<label>` permite completar la tarea con **clic y teclado** (la versión anterior usaba un `onClick` sobre un `<span>`, inaccesible por teclado).
+
 ---
 
-## ⚙️ Paso 4: Página principal
+## ⚙️ Paso 5: Página principal con filtros
 
-📄 **`src/pages/Home.jsx`**
+📄 `src/pages/Home.jsx`
 
 ```jsx
-import { useContext } from "react";
-import { TaskContext } from "../context/TaskContext";
+import { useMemo, useState } from "react";
+import { useTasks } from "../context/TaskContext";
 import TaskForm from "../components/TaskForm";
 import TaskItem from "../components/TaskItem";
 
+const FILTROS = [
+  { key: "todas", label: "Todas" },
+  { key: "activas", label: "Activas" },
+  { key: "completadas", label: "Completadas" },
+];
+
 export default function Home() {
-  const { tasks } = useContext(TaskContext);
+  const { tasks, clearTasks } = useTasks();
+  const [filtro, setFiltro] = useState("todas");
+
+  const visibles = useMemo(() => {
+    if (filtro === "activas") return tasks.filter((t) => !t.completed);
+    if (filtro === "completadas") return tasks.filter((t) => t.completed);
+    return tasks;
+  }, [tasks, filtro]);
+
+  const pendientes = tasks.filter((t) => !t.completed).length;
 
   return (
     <div className="p-4 max-w-md mx-auto">
-      <h1 className="text-2xl font-bold mb-4">Gestor de Tareas ✅</h1>
+      <h1 className="text-2xl font-bold mb-2">Gestor de Tareas ✅</h1>
+      <p className="text-sm text-gray-600 mb-4">
+        {pendientes} pendiente{pendientes === 1 ? "" : "s"} de {tasks.length}
+      </p>
+
       <TaskForm />
-      <ul>
-        {tasks.length === 0 && <p>No hay tareas todavía.</p>}
-        {tasks.map(task => <TaskItem key={task.id} task={task} />)}
-      </ul>
+
+      <div className="flex gap-2 mb-4">
+        {FILTROS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setFiltro(key)}
+            className={`px-3 py-1 rounded border ${
+              filtro === key ? "bg-blue-500 text-white" : ""
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {visibles.length === 0 ? (
+        <p className="text-gray-500">No hay tareas para mostrar.</p>
+      ) : (
+        <ul>
+          {visibles.map((task) => (
+            <TaskItem key={task.id} task={task} />
+          ))}
+        </ul>
+      )}
+
+      {tasks.length > 0 && (
+        <button
+          type="button"
+          onClick={clearTasks}
+          className="mt-4 text-sm text-red-500"
+        >
+          Vaciar todas las tareas
+        </button>
+      )}
     </div>
   );
 }
@@ -160,16 +309,31 @@ export default function Home() {
 
 ---
 
-## ⚙️ Paso 5: Página “About”
+## ⚙️ Paso 6: Páginas secundarias
 
-📄 **`src/pages/About.jsx`**
+📄 `src/pages/About.jsx`
 
 ```jsx
 export default function About() {
   return (
     <div className="p-4 max-w-md mx-auto">
       <h1 className="text-2xl font-bold mb-4">Acerca de</h1>
-      <p>Esta app fue creada con React + Context + Hooks.</p>
+      <p>Esta app fue creada con React + Context API + Custom Hooks + React Router.</p>
+    </div>
+  );
+}
+```
+
+📄 `src/pages/NotFound.jsx`
+
+```jsx
+import { Link } from "react-router-dom";
+
+export default function NotFound() {
+  return (
+    <div className="p-4 max-w-md mx-auto">
+      <h1 className="text-2xl font-bold">404 — Página no encontrada</h1>
+      <Link to="/" className="text-blue-500 underline">Volver al inicio</Link>
     </div>
   );
 }
@@ -177,27 +341,33 @@ export default function About() {
 
 ---
 
-## ⚙️ Paso 6: Configurar rutas y contexto global
+## ⚙️ Paso 7: Rutas y Provider
 
-📄 **`src/App.jsx`**
+📄 `src/App.jsx`
 
 ```jsx
-import { BrowserRouter as Router, Routes, Route, Link } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, NavLink } from "react-router-dom";
 import { TaskProvider } from "./context/TaskContext";
 import Home from "./pages/Home";
 import About from "./pages/About";
+import NotFound from "./pages/NotFound";
 
 export default function App() {
   return (
     <TaskProvider>
       <Router>
         <nav className="flex gap-4 p-4 bg-gray-100">
-          <Link to="/">Inicio</Link>
-          <Link to="/about">Acerca de</Link>
+          <NavLink to="/" end className={({ isActive }) => (isActive ? "font-bold" : "")}>
+            Inicio
+          </NavLink>
+          <NavLink to="/about" className={({ isActive }) => (isActive ? "font-bold" : "")}>
+            Acerca de
+          </NavLink>
         </nav>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/about" element={<About />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Router>
     </TaskProvider>
@@ -205,31 +375,37 @@ export default function App() {
 }
 ```
 
----
-
-## ⚙️ Paso 7: Montar la app
-
-📄 **`src/main.jsx`**
+📄 `src/main.jsx`
 
 ```jsx
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App.jsx";
 import "./index.css";
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
 ```
 
 ---
 
-## 🎯 **Resultado final**
+## 🎯 Checklist final
 
-Una app completa que:
+- [ ] Puedo agregar, completar y eliminar tareas.
+- [ ] Recargo la página y las tareas siguen ahí (`localStorage`).
+- [ ] Los filtros funcionan y no rompen la `key` de cada tarea.
+- [ ] Navego entre `/`, `/about` y una ruta inexistente (404) sin recargar.
+- [ ] Puedo usar el teclado (Tab + Espacio) para marcar y borrar tareas.
+- [ ] `npm run build` termina sin errores.
 
-- Usa **Context API** para manejar estado global
-- Usa **Hooks** (`useState`, `useContext`)
-- Usa **React Router**
-- Tiene **componentes reutilizables**
-- Cumple buenas prácticas de estructura
+## 🚀 Extensiones opcionales
+
+1. **Editar** el texto de una tarea existente (`onEdit` + input en `TaskItem`).
+2. **Reordenar** tareas con drag & drop.
+3. **Tema claro/oscuro** reutilizando el `ThemeContext` del [[Modulo 6 - Context API y Estado Global]].
+4. **Tests** de `TaskContext` y `TaskForm` con Vitest + Testing Library: [[Modulo 12 - Testing y despliegue]].
 
 ---

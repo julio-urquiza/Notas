@@ -1,31 +1,31 @@
-## 🎯 Objetivo del módulo
+# Módulo 8 — Formularios y Validaciones en React
 
-- Entender cómo funcionan los **inputs controlados**
-- Crear formularios con múltiples campos
-- Validar los datos (de forma manual y automática)
-- Usar `react-hook-form` y `Yup` para validaciones más avanzadas
+> 🎯 **Objetivo:** Manejar inputs controlados, validar formularios de forma manual y con `react-hook-form` + Yup, y aplicar accesibilidad básica.  
+> ⏱️ **Tiempo estimado:** 90 min  
+> 🔗 **Anterior:** [[Modulo 7 - Custom Hooks]] | **Siguiente:** [[Modulo 9 - Optimización y buenas prácticas en React]]
 
 ---
 
 ## 🧩 1. Inputs controlados
 
-Un **input controlado** es aquel cuyo valor **viene del estado**.  
-El input no “guarda” su valor internamente: React lo controla por medio de `useState`.
+Un **input controlado** es aquel cuyo **valor viene del estado** de React. El input no guarda su valor internamente: React es la *fuente de verdad*.
 
 ```jsx
 import { useState } from "react";
 
-function FormularioSimple() {
+export default function FormularioSimple() {
   const [nombre, setNombre] = useState("");
 
   const handleSubmit = (e) => {
-    e.preventDefault();
+    e.preventDefault(); // ⚠️ sin esto la página se recarga
     console.log("Nombre:", nombre);
   };
 
   return (
     <form onSubmit={handleSubmit}>
+      <label htmlFor="nombre">Nombre</label>
       <input
+        id="nombre"
         type="text"
         placeholder="Tu nombre"
         value={nombre}
@@ -35,25 +35,26 @@ function FormularioSimple() {
     </form>
   );
 }
-
-export default FormularioSimple;
 ```
 
-🧠 El `value` del input viene del estado (`nombre`), y `onChange` actualiza ese estado.  
-Eso permite a React **saber exactamente qué hay escrito** en cada campo.
+🧠 El `value` sale del estado y `onChange` lo actualiza. Eso permite a React **saber exactamente qué hay escrito** en cada campo, validar en vivo o limpiarlo después de enviar.
 
 ---
 
 ## 🧱 2. Formularios con múltiples campos
 
-Podés manejar varios campos en un solo objeto de estado:
+Agrupá los campos en **un solo objeto de estado**:
 
 ```jsx
-function FormularioMultiple() {
+import { useState } from "react";
+
+export default function FormularioMultiple() {
   const [form, setForm] = useState({ nombre: "", email: "" });
 
   const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    // ✅ actualización funcional: nunca mutamos `form`
+    setForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = (e) => {
@@ -63,100 +64,109 @@ function FormularioMultiple() {
 
   return (
     <form onSubmit={handleSubmit}>
-      <input name="nombre" placeholder="Nombre" onChange={handleChange} />
-      <input name="email" placeholder="Email" onChange={handleChange} />
-      <button>Enviar</button>
+      <input name="nombre" placeholder="Nombre" value={form.nombre} onChange={handleChange} />
+      <input name="email" placeholder="Email" value={form.email} onChange={handleChange} />
+      <button type="submit">Enviar</button>
     </form>
   );
 }
 ```
 
-👉 Notá cómo usamos `[e.target.name]` para actualizar el campo correcto del objeto.
+👉 Notá cómo `[name]` actualiza dinámicamente la clave correspondiente del objeto.  
+⚠️ En la versión anterior de esta nota faltaba `value={form.nombre}`: sin eso los inputs quedaban **no controlados** y no reflejaban el estado.
 
 ---
 
 ## ✅ 3. Validaciones manuales
 
-Podés validar dentro del `handleSubmit`:
+Podés validar dentro del `handleSubmit` (o en vivo con `onBlur`):
 
 ```jsx
 const handleSubmit = (e) => {
   e.preventDefault();
-  if (!form.nombre || !form.email.includes("@")) {
-    alert("Por favor, completá todos los campos correctamente");
+  const errores = {};
+
+  if (!form.nombre.trim()) errores.nombre = "El nombre es obligatorio";
+  if (!/^\S+@\S+\.\S+$/.test(form.email)) errores.email = "Email inválido";
+
+  if (Object.keys(errores).length > 0) {
+    setErrores(errores);
     return;
   }
+  setErrores({});
   console.log("Formulario válido:", form);
 };
 ```
+
+Sirve para formularios chicos. Para formularios grandes, conviene delegar la validación a una librería.
 
 ---
 
 ## ⚡ 4. `react-hook-form`: validaciones profesionales
 
-Ahora vamos con la forma moderna y optimizada 💪
-
-Primero instalá las dependencias:
+Instalación:
 
 ```bash
 npm install react-hook-form
 ```
 
-Luego en tu componente:
-
 ```jsx
 import { useForm } from "react-hook-form";
 
-function FormReactHook() {
+export default function FormReactHook() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm();
 
   const onSubmit = (data) => console.log(data);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <label htmlFor="nombre">Nombre</label>
       <input
+        id="nombre"
         {...register("nombre", { required: "El nombre es obligatorio" })}
-        placeholder="Nombre"
+        aria-invalid={Boolean(errors.nombre)}
       />
-      {errors.nombre && <p>{errors.nombre.message}</p>}
+      {errors.nombre && <p role="alert">{errors.nombre.message}</p>}
 
+      <label htmlFor="email">Email</label>
       <input
+        id="email"
         {...register("email", {
           required: "El email es obligatorio",
-          pattern: { value: /\S+@\S+\.\S+/, message: "Email inválido" },
+          pattern: {
+            value: /^\S+@\S+\.\S+$/,
+            message: "Email inválido",
+          },
         })}
-        placeholder="Email"
+        aria-invalid={Boolean(errors.email)}
       />
-      {errors.email && <p>{errors.email.message}</p>}
+      {errors.email && <p role="alert">{errors.email.message}</p>}
 
-      <button>Enviar</button>
+      <button type="submit" disabled={isSubmitting}>Enviar</button>
     </form>
   );
 }
 ```
 
-✅ `react-hook-form`:
+✅ **`react-hook-form`:**
 
-- No requiere `useState` para cada input
-- Valida automáticamente
-- Optimiza el rendimiento
-- Devuelve los errores en `errors`
+- No requiere `useState` para cada input (menos re-renders).
+- Valida automáticamente y expone `errors`.
+- Da `isSubmitting`, `isDirty`, `isValid`, `reset()`, `watch()`, `setValue()`.
 
 ---
 
-## 🧮 5. Validaciones con `Yup` (esquemas)
+## 🧮 5. Validaciones con Yup (esquemas)
 
-Para validaciones más avanzadas:
+Para reglas más avanzadas y declarativas:
 
 ```bash
 npm install @hookform/resolvers yup
 ```
-
-Luego:
 
 ```jsx
 import { useForm } from "react-hook-form";
@@ -164,347 +174,225 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 
 const schema = yup.object({
-  nombre: yup.string().required("El nombre es obligatorio"),
+  nombre: yup.string().trim().required("El nombre es obligatorio"),
   email: yup.string().email("Email inválido").required("El email es obligatorio"),
-}).required();
+  edad: yup
+    .number()
+    .transform((valor, original) => (original === "" ? undefined : valor))
+    .typeError("La edad debe ser un número")
+    .integer("La edad debe ser un número entero")
+    .min(18, "Tenés que ser mayor de 18")
+    .max(99, "Edad máxima: 99")
+    .required("La edad es obligatoria"),
+});
 
-function FormYup() {
-  const { register, handleSubmit, formState: { errors } } = useForm({
-    resolver: yupResolver(schema),
-  });
+export default function FormYup() {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({ resolver: yupResolver(schema) });
 
-  const onSubmit = (data) => console.log(data);
+  const onSubmit = (data) => console.log("Datos validados:", data);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
-      <input {...register("nombre")} placeholder="Nombre" />
-      <p>{errors.nombre?.message}</p>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <label htmlFor="nombre">Nombre</label>
+      <input id="nombre" {...register("nombre")} />
+      {errors.nombre && <p role="alert">{errors.nombre.message}</p>}
 
-      <input {...register("email")} placeholder="Email" />
-      <p>{errors.email?.message}</p>
+      <label htmlFor="email">Email</label>
+      <input id="email" type="email" {...register("email")} />
+      {errors.email && <p role="alert">{errors.email.message}</p>}
 
-      <button>Enviar</button>
+      <label htmlFor="edad">Edad</label>
+      <input id="edad" type="number" {...register("edad")} />
+      {errors.edad && <p role="alert">{errors.edad.message}</p>}
+
+      <button type="submit">Enviar</button>
     </form>
   );
 }
 ```
 
-🧠 `Yup` te deja definir reglas declarativas, muy útiles en formularios grandes.
+🧠 `Yup` define las reglas en un **esquema** separado del JSX: ideal para formularios grandes y para reutilizar las mismas validaciones en el backend.
+
+> 💡 Alternativa muy usada hoy: **Zod** (`@hookform/resolvers/zod`), con inferencia de tipos para TypeScript.
+
+---
+
+## ♿ 6. Accesibilidad en formularios
+
+- Todo input debe tener un `<label htmlFor="id">` con el mismo `id` del input (no uses solo `placeholder`).
+- Mostrá errores con `role="alert"` y marcá el campo con `aria-invalid`.
+- Usá `type="submit"` en el botón principal y `type="button"` en los demás.
+- `noValidate` desactiva la validación nativa del navegador para que manejen tus mensajes de error (sin romper la accesibilidad si tenés labels + roles).
 
 ---
 
 ## 💪 Ejercicio propuesto
 
-1. Crea un formulario con campos: `nombre`, `email`, `edad`
+1. Creá un formulario con campos: `nombre`, `email`, `edad`.
 2. Usá `react-hook-form` con `Yup` para validar:
-    - `nombre`: requerido
-    - `email`: formato válido
-    - `edad`: número entre 18 y 99
-3. Mostrá mensajes de error debajo de cada input
-4. Al enviar, mostrale al usuario los datos validados en pantalla
+   - `nombre`: requerido, mínimo 2 caracteres
+   - `email`: formato válido
+   - `edad`: número entre 18 y 99
+3. Mostrá mensajes de error debajo de cada input con `role="alert"`.
+4. Al enviar, mostrale al usuario los datos validados en pantalla.
 
----
-
-## 🧾 Resumen
-
-|Concepto|Descripción|Hook / Librería|
-|---|---|---|
-|Input controlado|Valor manejado por estado|`useState`|
-|Formularios grandes|Agrupados en un objeto|`useState`|
-|Validaciones automáticas|Declarativas y escalables|`react-hook-form`, `Yup`|
-
----
+<details>
+<summary>💡 Solución orientativa</summary>
 
 ```jsx
-{errors.nombre && <p>{errors.nombre.message}</p>}
-```
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { yupResolver } from "@hookform/resolvers/yup";
+import * as yup from "yup";
 
-es una forma **condicional** de mostrar un mensaje de error en React.  
-Vamos a desglosarla paso a paso 👇
+const schema = yup.object({
+  nombre: yup.string().trim().min(2, "Mínimo 2 caracteres").required("El nombre es obligatorio"),
+  email: yup.string().email("Email inválido").required("El email es obligatorio"),
+  edad: yup
+    .number()
+    .transform((v, original) => (original === "" ? undefined : v))
+    .typeError("La edad debe ser un número")
+    .min(18, "Mínimo 18 años")
+    .max(99, "Máximo 99 años")
+    .required("La edad es obligatoria"),
+});
 
----
+export default function Registro() {
+  const [enviado, setEnviado] = useState(null);
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({
+    resolver: yupResolver(schema),
+  });
 
-### 🔹 1. `errors`
+  return (
+    <form onSubmit={handleSubmit((data) => { setEnviado(data); reset(); })} noValidate>
+      <label htmlFor="nombre">Nombre</label>
+      <input id="nombre" {...register("nombre")} aria-invalid={!!errors.nombre} />
+      {errors.nombre && <p role="alert">{errors.nombre.message}</p>}
 
-En este caso, `errors` viene del **React Hook Form** (de la función `useForm()`), y contiene los errores de validación de los campos del formulario.
+      <label htmlFor="email">Email</label>
+      <input id="email" type="email" {...register("email")} aria-invalid={!!errors.email} />
+      {errors.email && <p role="alert">{errors.email.message}</p>}
 
-Por ejemplo:
+      <label htmlFor="edad">Edad</label>
+      <input id="edad" type="number" {...register("edad")} aria-invalid={!!errors.edad} />
+      {errors.edad && <p role="alert">{errors.edad.message}</p>}
 
-```js
-errors = {
-  nombre: {
-    type: "required",
-    message: "El nombre es obligatorio"
-  }
+      <button type="submit">Registrarme</button>
+      {enviado && <pre>{JSON.stringify(enviado, null, 2)}</pre>}
+    </form>
+  );
 }
 ```
 
----
-
-### 🔹 2. `errors.nombre`
-
-Esto comprueba si existe un error para el campo **nombre**.  
-Si **no hay error**, `errors.nombre` será `undefined`.  
-Si **hay error**, tendrá un objeto con información del error.
+</details>
 
 ---
 
-### 🔹 3. `&&`
+## 📌 Deep dive: desglose de la sintaxis de React Hook Form
 
-El operador lógico **AND (`&&`)** se usa aquí para **renderizar condicionalmente**.
+Estas tres líneas generan dudas frecuentes; las vemos paso a paso.
 
-En React:
+### A. `{errors.nombre && <p>{errors.nombre.message}</p>}`
 
-```jsx
-condición && <Componente />
-```
+Es **renderizado condicional** con `&&`.
 
-significa que si `condición` es verdadera (no es `undefined`, `null`, `false`, `0` o `""`), entonces se renderiza el `<Componente />`.
+1. **`errors`** viene de `formState` en `useForm()` y contiene los errores por campo:
 
----
+   ```js
+   errors = {
+     nombre: { type: "required", message: "El nombre es obligatorio" },
+   };
+   ```
 
-### 🔹 4. `<p>{errors.nombre.message}</p>`
+2. **`errors.nombre`** es `undefined` si no hay error, o un objeto si lo hay.
+3. **`&&`** evalúa: si la condición es _truthy_, renderiza el elemento a la derecha; si es falsy, React no muestra nada.
+   - ⚠️ Cuidado con valores `0`: `{cantidad && <p>...</p>}` imprime `0`. Usá `{cantidad > 0 && ...}`.
+4. **`<p>{errors.nombre.message}</p>`** muestra el mensaje de error.
 
-Si existe un error, muestra un párrafo con el mensaje del error.  
-Por ejemplo:
+> En resumen: *«Si hay un error en `nombre`, mostrá su mensaje; si no, no muestres nada».*
 
-```html
-<p>El nombre es obligatorio</p>
-```
+### B. `{...register("nombre", { required: "El nombre es obligatorio" })}`
 
----
+1. **`register()`** es la función que conecta un input con React Hook Form: lee su valor, detecta cambios, valida y expone errores.
+2. **`"nombre"`** es el nombre del campo que identifica la entrada internamente (`register("email")`, `register("password")`, ...).
+3. **Segundo argumento** → objeto de reglas de validación (`required`, `minLength`, `pattern`, `validate`, ...).
+4. **`...` (spread operator)** inyecta las props que devuelve `register()`:
 
-### 🔹 🔁 Todo junto:
+   ```js
+   { name: "nombre", onChange: ƒ, onBlur: ƒ, ref: ƒ }
+   ```
 
-```jsx
-{errors.nombre && <p>{errors.nombre.message}</p>}
-```
+   Entonces:
 
-significa:
+   ```jsx
+   <input {...register("nombre", { required: "El nombre es obligatorio" })} />
+   ```
 
-> “Si hay un error en el campo `nombre`, mostrar el mensaje del error en un `<p>`; si no, no mostrar nada.”
+   es equivalente a:
 
----
+   ```jsx
+   <input
+     name="nombre"
+     onChange={...}
+     onBlur={...}
+     ref={...}
+   />
+   ```
 
-### 💡 Ejemplo completo:
+   Así el input queda conectado sin escribir `useState` ni `onChange` manuales.
 
-```jsx
-<form onSubmit={handleSubmit(onSubmit)}>
-  <input {...register("nombre", { required: "El nombre es obligatorio" })} />
-  {errors.nombre && <p>{errors.nombre.message}</p>}
-  <button type="submit">Enviar</button>
-</form>
-```
+### C. `formState: { errors }`
 
-Si el usuario deja el campo vacío y presiona “Enviar”, se mostrará:
-
-```
-El nombre es obligatorio
-```
-
----
-
-```jsx
-{...register("nombre", { required: "El nombre es obligatorio" })}
-```
-
-es **una de las más importantes** cuando usás **React Hook Form**.  
-Vamos a explicarla paso a paso 👇
-
----
-
-### 🔹 1. `register()`
-
-`register` es una **función** que te da el hook `useForm()` de la librería `react-hook-form`.
-
-Su propósito es **conectar un input** al sistema de formularios — es decir, para que React Hook Form pueda:
-
-- Leer su valor,
-- Validarlo,
-- Detectar cambios,
-- Y mostrar errores si los hay.
-
----
-
-### 🔹 2. Primer parámetro: `"nombre"`
-
-Es el **nombre del campo**.  
-Así es como React Hook Form identifica cada input internamente.
-
-Por ejemplo:
-
-```jsx
-register("nombre")
-register("email")
-register("password")
-```
-
-Cada uno crea una “entrada” diferente dentro del formulario.
-
----
-
-### 🔹 3. Segundo parámetro: `{ required: "El nombre es obligatorio" }`
-
-Este es un **objeto de validación**.  
-Aquí le decís qué reglas debe cumplir el campo.
-
-En este caso:
-
-- `required` significa que el campo es obligatorio.
-- El texto `"El nombre es obligatorio"` es el **mensaje de error** que se mostrará si el usuario no lo completa.
-
-También podrías poner otras validaciones, por ejemplo:
-
-```js
-register("email", { 
-  required: "El email es obligatorio", 
-  pattern: { value: /^\S+@\S+$/, message: "El email no es válido" }
-})
-```
-
----
-
-### 🔹 4. Los tres puntos `...` (spread operator)
-
-El **spread operator (`...`)** sirve para **inyectar** las propiedades que devuelve `register()` dentro del `<input>`.
-
-La función `register()` devuelve algo así:
-
-```js
-{
-  onChange: ƒ,
-  onBlur: ƒ,
-  name: "nombre",
-  ref: ƒ
-}
-```
-
-Entonces, al poner:
-
-```jsx
-<input {...register("nombre", { required: "El nombre es obligatorio" })} />
-```
-
-es equivalente a:
-
-```jsx
-<input
-  name="nombre"
-  onChange={...}
-  onBlur={...}
-  ref={...}
-/>
-```
-
-De esta forma el input queda **conectado al formulario** y React Hook Form puede controlarlo sin que vos tengas que escribir toda la lógica manualmente.
-
----
-
-### 💡 En resumen:
-
-🔸 `register()` → conecta el input con React Hook Form  
-🔸 `"nombre"` → identifica el campo  
-🔸 `{ required: "El nombre es obligatorio" }` → regla de validación  
-🔸 `...` → inserta automáticamente las props necesarias en el `<input>`
-
----
-
-```js
-formState: { errors }
-```
-
----
-
-## 🧩 1. El contexto
-
-Esta línea aparece dentro de una **desestructuración** del objeto que devuelve el hook `useForm()`:
+Aparece dentro de una **desestructuración anidada** del objeto devuelto por `useForm()`:
 
 ```js
 const { register, handleSubmit, formState: { errors } } = useForm();
 ```
 
-`useForm()` devuelve un objeto grande con muchas propiedades, entre ellas una llamada `formState`.
-
----
-
-## 🧠 2. ¿Qué es `formState`?
-
-`formState` es **un objeto interno de React Hook Form** que guarda todo el **estado actual del formulario**.
-
-Por ejemplo:
+`useForm()` devuelve un objeto grande que incluye `formState`:
 
 ```js
 formState = {
-  errors: { ... },          // errores de validación
-  isDirty: false,           // si se cambió algún campo
-  isValid: true,            // si el formulario está válido
-  isSubmitting: false,      // si se está enviando
-  touchedFields: { ... },   // campos que fueron tocados
-}
+  errors: { ... },        // errores de validación
+  isDirty: false,         // si se modificó algún campo
+  isValid: true,          // si el formulario es válido
+  isSubmitting: false,    // si se está enviando
+  touchedFields: { ... }, // campos tocados
+};
 ```
 
----
-
-## 🎯 3. ¿Qué hace `formState: { errors }`?
-
-Esta parte:
-
-```js
-formState: { errors }
-```
-
-es **una desestructuración anidada**.
-
-👉 Significa:  
-“Del objeto `formState`, extraé solo la propiedad `errors` y guardala en una variable llamada `errors`”.
-
-Es lo mismo que hacer:
+`formState: { errors }` significa: *«Del objeto `formState`, extraé solo `errors` y guardala en la variable `errors`»*. Equivale a:
 
 ```js
 const formulario = useForm();
 const errors = formulario.formState.errors;
 ```
 
-Pero de forma más compacta.
+---
+
+## ✅ Resumen
+
+| Concepto | Descripción | Hook / Librería |
+|----------|-------------|-----------------|
+| Input controlado | Valor manejado por el estado | `useState`, `value` + `onChange` |
+| Varios campos | Agrupados en un objeto | `setForm(prev => ({ ...prev, ... }))` |
+| Validación simple | Reglas en `handleSubmit` | JS + estado de errores |
+| Validación profesional | Reglas por campo, sin `useState` | `react-hook-form` |
+| Esquemas declarativos | Reglas centralizadas y reutilizables | `Yup` / `Zod` + `@hookform/resolvers` |
+| Accesibilidad | Labels, `aria-invalid`, `role="alert"` | HTML + ARIA |
 
 ---
 
-## ⚙️ 4. ¿Qué contiene `errors`?
+## ⚠️ Errores comunes
 
-`errors` es un **objeto** que guarda los errores actuales de validación, uno por cada campo con problema.
-
-Por ejemplo, si el usuario no completó el nombre:
-
-```js
-errors = {
-  nombre: {
-    type: "required",
-    message: "El nombre es obligatorio"
-  }
-}
-```
-
-Entonces podés mostrar el error así:
-
-```jsx
-{errors.nombre && <p>{errors.nombre.message}</p>}
-```
-
----
-
-## 💡 En resumen
-
-|Elemento|Qué representa|
-|---|---|
-|`formState`|Estado completo del formulario|
-|`formState.errors`|Todos los errores actuales|
-|`formState: { errors }`|Desestructura solo la parte de errores para usarla fácilmente|
-
----
-
-💬 **En otras palabras:**
-
-> `formState: { errors }` es solo una forma de decirle a React Hook Form:  
-> “De todo el estado del formulario, solo necesito los errores”.
+- Olvidar `e.preventDefault()` en `onSubmit` → recarga completa de la página.
+- Inputs con `onChange` pero sin `value` → no controlados, el estado y la UI se desincronizan.
+- `setForm({ ...form, ... })` en eventos rápidos → puede perder cambios; usá `setForm(prev => ...)`.
+- Usar `register` **y** `value`/`onChange` manuales sobre el mismo input → se pisan entre sí.
+- Con Yup, campos `type="number"` vacíos llegan como `""`: usá `.transform(...)` para convertirlos en `undefined` antes de validar.
 
 ---
